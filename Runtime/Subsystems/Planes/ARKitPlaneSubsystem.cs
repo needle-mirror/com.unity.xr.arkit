@@ -1,7 +1,5 @@
 using System;
 using Unity.Collections;
-using Unity.Collections.LowLevel.Unsafe;
-using Unity.Jobs;
 using Unity.XR.CoreUtils;
 using UnityEngine.Scripting;
 using UnityEngine.XR.ARSubsystems;
@@ -28,26 +26,37 @@ namespace UnityEngine.XR.ARKit
             /// </summary>
             public override PlaneDetectionMode currentPlaneDetectionMode => NativeApi.UnityARKit_Planes_GetCurrentPlaneDetectionMode();
 
-            public override unsafe void GetBoundary(
+            public override XRPlaneGeometry GetPlaneGeometry(TrackableId trackableId)
+            {
+                var boundary = default(NativeArray<Vector2>);
+                CopyBoundary(trackableId, Allocator.Temp, ref boundary);
+                return new XRPlaneGeometry(boundary, default, default);
+            }
+
+            [Obsolete]
+            public override void GetBoundary(
+                TrackableId trackableId, Allocator allocator, ref NativeArray<Vector2> boundary)
+                => CopyBoundary(trackableId, allocator, ref boundary);
+
+            static unsafe void CopyBoundary(
                 TrackableId trackableId, Allocator allocator, ref NativeArray<Vector2> boundary)
             {
-                void* plane = NativeApi.UnityARKit_Planes_AcquireBoundary(
-                    trackableId, out Quaternion rotation, out void* verticesPtr, out int numPoints);
+                var plane = NativeApi.UnityARKit_Planes_AcquireBoundary(
+                    trackableId, out var rotation, out var verticesPtr, out var numPoints);
 
                 try
                 {
                     NativeArrayUtils.EnsureExactSize(ref boundary, numPoints, allocator);
-                    var transformPositionsHandle = new TransformBoundaryPositionsJob
-                    {
-                        positionsIn = NativeArrayUnsafeUtility.ConvertExistingDataToNativeArray<Vector4>(verticesPtr, numPoints, Allocator.None),
-                        positionsOut = boundary,
-                        inverseYAxisRotation = Quaternion.Inverse(rotation) // Unity is left-handed
-                    }.Schedule(numPoints, 1);
+                    var positionsIn = (Vector4*)verticesPtr;
 
-                    new FlipBoundaryWindingJob
+                    // Unity is left-handed
+                    var inverseYAxisRotation = Quaternion.Inverse(rotation);
+
+                    // Writing in reverse order restores the clockwise winding that ToPlaneSpace flips
+                    for (var i = 0; i < numPoints; i++)
                     {
-                        positions = boundary
-                    }.Schedule(transformPositionsHandle).Complete();
+                        boundary[numPoints - 1 - i] = ToPlaneSpace(positionsIn[i], inverseYAxisRotation);
+                    }
                 }
                 finally
                 {
@@ -55,52 +64,23 @@ namespace UnityEngine.XR.ARKit
                 }
             }
 
-            struct FlipBoundaryWindingJob : IJob
+            static Vector2 ToPlaneSpace(Vector4 positionIn, Quaternion inverseYAxisRotation)
             {
-                public NativeArray<Vector2> positions;
+                // https://developer.apple.com/documentation/arkit/arplanegeometry/2941052-boundaryvertices?language=objc
+                // "The owning plane anchor's transform matrix defines the coordinate system for these points."
+                // It doesn't explicitly state the y component is zero, but that must be the case if the
+                // boundary points are in plane-space. Empirically, it has been true for horizontal and vertical planes.
+                // This IS explicitly true for the extents (see above) and would follow the same logic.
+                //
+                // Boundary vertices are in right-handed coordinates and clockwise winding order. To convert
+                // to left-handed, we flip the Z coordinate, but that also flips the winding, so we have to
+                // flip the winding back to clockwise by reversing the polygon index.
+                var position = new Vector3(positionIn.x, 0.0f, -positionIn.z);
 
-                public void Execute()
-                {
-                    var half = positions.Length / 2;
-                    for (int i = 0; i < half; ++i)
-                    {
-                        var j = positions.Length - 1 - i;
-                        (positions[i], positions[j]) = (positions[j], positions[i]);
-                    }
-                }
-            }
+                // accounts for rotationOnYAxis on iOS 16 and newer
+                position = inverseYAxisRotation * position;
 
-            struct TransformBoundaryPositionsJob : IJobParallelFor
-            {
-                [Unity.Collections.ReadOnly]
-                public NativeArray<Vector4> positionsIn;
-
-                [WriteOnly]
-                public NativeArray<Vector2> positionsOut;
-
-                [Unity.Collections.ReadOnly]
-                public Quaternion inverseYAxisRotation;
-
-                public void Execute(int index)
-                {
-                    var positionIn = positionsIn[index];
-
-                    // https://developer.apple.com/documentation/arkit/arplanegeometry/2941052-boundaryvertices?language=objc
-                    // "The owning plane anchor's transform matrix defines the coordinate system for these points."
-                    // It doesn't explicitly state the y component is zero, but that must be the case if the
-                    // boundary points are in plane-space. Empirically, it has been true for horizontal and vertical planes.
-                    // This IS explicitly true for the extents (see above) and would follow the same logic.
-                    //
-                    // Boundary vertices are in right-handed coordinates and clockwise winding order. To convert
-                    // to left-handed, we flip the Z coordinate, but that also flips the winding, so we have to
-                    // flip the winding back to clockwise by reversing the polygon index (j).
-                    var position = new Vector3(positionIn.x, 0.0f, -positionIn.z);
-
-                    // accounts for rotationOnYAxis on iOS 16 and newer
-                    position = inverseYAxisRotation * position;
-
-                    positionsOut[index] = new Vector2(position.x, position.z);
-                }
+                return new Vector2(position.x, position.z);
             }
 
             public override unsafe TrackableChanges<XRPlane> GetChanges(
@@ -264,6 +244,7 @@ namespace UnityEngine.XR.ARKit
                 supportsArbitraryPlaneDetection = false,
                 supportsBoundaryVerticesDelegate = () => true,
                 supportsClassificationDelegate = () => NativeApi.UnityARKit_Planes_SupportsClassification(),
+                supportedGeometryDelegate = () => PlaneGeometryType.BoundaryVertices,
             };
 
             XRPlaneSubsystemDescriptor.Register(cinfo);

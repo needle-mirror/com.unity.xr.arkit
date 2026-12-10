@@ -23,7 +23,6 @@ Shader "Unlit/ARKitBackground"
             Cull Off
             ZTest Always
             ZWrite On
-            Lighting Off
             LOD 100
             Tags
             {

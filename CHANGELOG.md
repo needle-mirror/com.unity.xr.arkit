@@ -8,6 +8,18 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [7.0.0-pre.2] - 2026-12-10
+
+### Added
+
+- Added support for [XRPlaneSubsystemDescriptor.supportedGeometry](xref:UnityEngine.XR.ARSubsystems.XRPlaneSubsystemDescriptor.supportedGeometry).
+- Added support for [XRPlaneSubsystem.GetPlaneGeometry](xref:UnityEngine.XR.ARSubsystems.XRPlaneSubsystem.GetPlaneGeometry(UnityEngine.XR.ARSubsystems.TrackableId)).
+
+### Fixed
+
+- Fixed shader compilation errors on Unity 7000.1 or newer by removing the fixed-function `Lighting` and `Fog` commands, which have no effect in programmable shaders and are no longer supported.
+- Fixed an iOS build error in newer Unity versions caused by the obsolete `PlayerSettings.iOS.simulatorSdkArchitecture` property.
+
 ## [7.0.0-pre.1] - 2026-11-14
 
 ### Changed

@@ -210,8 +210,12 @@ namespace UnityEditor.XR.ARKit
                 if (PlayerSettings.iOS.sdkVersion != iOSSdkVersion.SimulatorSDK)
                     return;
 
+                // Newer editors mark this obsolete because the simulator is always ARM64 there; the check
+                // still matters on older editors that can target an x86_64 simulator.
+#pragma warning disable CS0618
                 if (PlayerSettings.iOS.simulatorSdkArchitecture == AppleMobileArchitectureSimulator.ARM64)
                     return;
+#pragma warning restore CS0618
 
                 Debug.LogWarning(
                     "Apple ARKit XR Plug-in does not ship a native plug-in slice for the x86_64 iOS Simulator " +
